@@ -12,7 +12,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 DRAWS = 2000
 NAMES = {"bm25": "BM25", "minilm": "MiniLM", "potion": "Potion", "bm25_full": "BM25, all 44,453 tools"}
-TEXTS = {"expanded": "real profile", "expanded-normalised": "real profile, with the fix", "filler": "filler"}
+TEXTS = {"expanded": "real profile", "expanded-normalised": "real profile, with the fix", "filler": "filler",
+         "swapped": "another tool's profile"}
 
 
 def pair_values(ranks, query):

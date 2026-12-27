@@ -4,7 +4,7 @@ import bm25s
 import numpy as np
 
 from analyze import pair_values, summarise
-from data import make_texts
+from data import make_texts, swap_profiles
 from ranking import BM25, MAX_RANK, gold_ranks, group_normalise, tokenize
 
 RNG = np.random.default_rng(0)
@@ -74,3 +74,10 @@ def test_texts_differ_only_in_the_added_field():
     assert json.loads(e)["tool_profile"] == profile
     words = json.dumps(profile).split()
     assert len(json.loads(f)["tool_profile"].split()) == len(words)
+
+
+def test_swapped_text_is_own_original_with_the_donor_profile():
+    original = ['{"name": "a"}', '{"name": "long"}']
+    expanded = ['{"name": "a", "tool_profile": "P"}', '{"name": "long", "tool_profile": "Q"}']
+    assert swap_profiles(original, expanded, [1, 0]) == ['{"name": "a", "tool_profile": "Q"}',
+                                                         '{"name": "long", "tool_profile": "P"}']

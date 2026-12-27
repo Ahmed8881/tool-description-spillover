@@ -43,8 +43,9 @@ def make_texts(original, expanded):
 
 
 def load_tools(size=None):
-    """Return tool ids and a dict of three aligned text lists.
+    """Return tool ids and a dict of four aligned text lists: original, expanded, filler, swapped.
 
+    Swapped gives each tool the real profile of a random other tool.
     With a size, keep every tool that is a correct answer and fill up with random others.
     """
     def rows(name):
@@ -61,7 +62,16 @@ def load_tools(size=None):
         keep = gold | {others[i] for i in picked}
         ids = [i for i in ids if i in keep]
     texts = [make_texts(original[i], expanded[i]) for i in ids]
-    return ids, dict(zip(("original", "expanded", "filler"), zip(*texts)))
+    texts = dict(zip(("original", "expanded", "filler"), zip(*texts)))
+    assert all(e.startswith(o[:-1]) for o, e in zip(texts["original"], texts["expanded"]))
+    donors = np.random.default_rng(1).permutation(len(ids))
+    texts["swapped"] = swap_profiles(texts["original"], texts["expanded"], donors)
+    return ids, texts
+
+
+def swap_profiles(original, expanded, donors):
+    """Append the profile of tool donors[i] to the original text of tool i."""
+    return [o[:-1] + expanded[j][len(original[j]) - 1:] for o, j in zip(original, donors)]
 
 
 def load_queries():

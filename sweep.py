@@ -100,6 +100,8 @@ def main():
     for name in ("bm25", *MODELS):
         run(name, "expanded", SAMPLE, (False, True))
         run(name, "filler", SAMPLE)
+        if name != "minilm":
+            run(name, "swapped", SAMPLE)
     run("bm25_full", "expanded", None)  # does the sampled catalogue change the answer?
     check_bm25()
 

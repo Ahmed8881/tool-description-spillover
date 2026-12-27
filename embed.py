@@ -103,6 +103,8 @@ def main():
         encoder = model()
         embed_file(encoder, queries, EMB / f"{name}-queries.npy")
         for kind in texts:
+            if (name, kind) == ("minilm", "swapped"):
+                continue  # about half an hour more; this control is run for BM25 and Potion only
             embed_file(encoder, texts[kind], EMB / f"{name}-{kind}.npy")
         if name == "minilm":
             report_truncation(encoder.tokenizer, texts, DATA.parent / "results" / "truncation.csv")
