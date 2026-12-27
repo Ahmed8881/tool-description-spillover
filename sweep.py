@@ -4,11 +4,12 @@ from pathlib import Path
 
 import numpy as np
 
-from data import SAMPLE, load_queries, load_tools
+from data import DATA, SAMPLE, load_queries, load_tools
 from embed import EMB, MODELS
 from ranking import BM25, gold_ranks, group_normalise
 
 RESULTS = Path(__file__).parent / "results"
+RANKS = DATA / "ranks"
 LEVELS = (0, 0.05, 0.10, 0.25, 0.50, 0.75, 1)
 REPEATS = 20
 BATCH = 200
@@ -46,7 +47,7 @@ def sweep(retriever, gold_rows, n_pairs, draws, normalise):
 
 def run(name, added, size, variants=(False,)):
     """Rank for one retriever and one added text, with (True) and without (False) the simple fix."""
-    files = {n: RESULTS / "ranks" / f"{name}-{added}{'-normalised' * n}.npz" for n in variants}
+    files = {n: RANKS / f"{name}-{added}{'-normalised' * n}.npz" for n in variants}
     files = {n: f for n, f in files.items() if not f.exists()}
     if not files:
         return
@@ -100,8 +101,7 @@ def main():
         run(name, "expanded", SAMPLE, (False, True))
         run(name, "filler", SAMPLE)
     run("bm25_full", "expanded", None)  # does the sampled catalogue change the answer?
-    if not (RESULTS / "bm25_check.csv").exists():
-        check_bm25()
+    check_bm25()
 
 
 if __name__ == "__main__":

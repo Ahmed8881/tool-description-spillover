@@ -5,13 +5,14 @@ import matplotlib
 import numpy as np
 
 from data import load_queries
-from sweep import LEVELS, REPEATS, RESULTS
+from sweep import LEVELS, RANKS, RESULTS
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 DRAWS = 2000
-NAMES = {"bm25": "BM25", "minilm": "MiniLM", "bge": "BGE-small", "bm25_full": "BM25, all 44,453 tools"}
+NAMES = {"bm25": "BM25", "minilm": "MiniLM", "potion": "Potion", "bm25_full": "BM25, all 44,453 tools"}
+TEXTS = {"expanded": "real profile", "expanded-normalised": "real profile, with the fix", "filler": "filler"}
 
 
 def pair_values(ranks, query):
@@ -68,8 +69,10 @@ def main():
     by_source = np.unique([s for s, *_ in queries], return_inverse=True)[1][query]
     p = np.array(LEVELS)
     rows, curves, notes = [], {}, []
-    for file in sorted((RESULTS / "ranks").glob("*.npz")):
-        name, added = file.stem.split("-", 1)
+    files = [(n, a, RANKS / f"{n}-{a}.npz") for n in NAMES for a in TEXTS]
+    for name, added, file in files:
+        if not file.exists():  # the full catalogue is run with the real profile only
+            continue
         ranks = np.load(file)["ranks"]
         for metric, values in pair_values(ranks, query).items():
             point, draws = bootstrap(values, by_text, query, np.random.default_rng(1))
@@ -111,13 +114,13 @@ def write_table(curves, notes):
         c = (name, added)
         # An offset share means nothing when the improved tools did not clearly gain.
         gains = curves[*c, "adopter_gain"][1][LEVELS.index(0.5)] > 0
-        lines.append(f"| {NAMES[name]} | {added} | {100 * curves[*c, 'left_alone'][0][0]:.1f} | "
+        lines.append(f"| {NAMES[name]} | {TEXTS[added]} | {100 * curves[*c, 'left_alone'][0][0]:.1f} | "
                      f"{cell(curves, (*c, 'adopter_gain'), 1)} | {cell(curves, (*c, 'adopter_gain'), 0)} | "
                      f"{cell(curves, (*c, 'spillover'), 0.5)} | {cell(curves, (*c, 'spillover'), 1)} | "
-                     f"{cell(curves, (*c, 'offset_share'), 0.5, 100, 0) + ' %' if gains else 'no clear gain'} |")
+                     f"{cell(curves, (*c, 'offset_share'), 0.5, 100, 0) + ' (%)' if gains else 'no clear gain'} |")
     lines += ["", "| Retriever | Added text | Benchmarks where the last unimproved tool loses | gains | of | "
               "Adoption with largest total loss |", "|---|---|---|---|---|---|"]
-    lines += [f"| {NAMES[n]} | {a} | {down} | {up} | {of} | {100 * peak:.0f}% |" for n, a, down, up, of, peak in notes]
+    lines += [f"| {NAMES[n]} | {TEXTS[a]} | {down} | {up} | {of} | {100 * peak:.0f}% |" for n, a, down, up, of, peak in notes]
     text = "\n".join(lines) + "\n"
     (RESULTS / "table.md").write_text(text, encoding="utf-8")
     print(text)
@@ -128,7 +131,7 @@ def draw(curves, x):
     series = (("improved", "expanded", "Improved tool", "#1f6fb2", "-"),
               ("left_alone", "expanded", "Tool left alone", "#c8501e", "-"),
               ("left_alone", "filler", "Tool left alone, others add filler", "#777777", "--"))
-    for ax, name in zip(axes, ("bm25", "minilm", "bge")):
+    for ax, name in zip(axes, ("bm25", "minilm", "potion")):
         for quantity, added, label, colour, style in series:
             est, lo, hi = (100 * v for v in curves[name, added, quantity])
             ax.plot(x, est, style, color=colour, marker="o", ms=4, label=label)

@@ -1,10 +1,15 @@
-"""Embed the sampled tools and all queries with two small encoders, one at a time, on the CPU."""
+"""Embed the sampled tools and all queries on the CPU with two dense models, one at a time.
+
+MiniLM is a transformer that reads at most 256 word pieces. Potion is a table of word-piece vectors that are
+averaged, so it is much weaker in principle but fast, and it reads every document in full.
+"""
 import csv
 import time
 
 import numpy as np
 import onnxruntime as ort
-from huggingface_hub import hf_hub_download
+from huggingface_hub import hf_hub_download, snapshot_download
+from model2vec import StaticModel
 from tokenizers import Tokenizer
 
 from data import DATA, SAMPLE, load_queries, load_tools
@@ -13,18 +18,19 @@ EMB = DATA / "embeddings"
 MAX_TOKENS = 256
 BATCH = 16
 THREADS = 5
-MODELS = {  # 8-bit ONNX exports: repo, revision, pooling, text put before each query
-    "minilm": ("Xenova/all-MiniLM-L6-v2", "751bff37182d3f1213fa05d7196b954e230abad9", "mean", ""),
-    "bge": ("Xenova/bge-small-en-v1.5", "ea104dacec62c0de699686887e3f920caeb4f3e3", "first",
-            "Represent this sentence for searching relevant passages: "),
-}
+MODELS = ("minilm", "potion")
 
 
-class Encoder:
-    def __init__(self, name):
-        repo, revision, self.pooling, self.query_prefix = MODELS[name]
-        model, vocab = (hf_hub_download(repo, f, revision=revision, cache_dir=DATA / "models")
-                        for f in ("onnx/model_quantized.onnx", "tokenizer.json"))
+def fetch(repo, revision, *files):
+    return [hf_hub_download(repo, f, revision=revision, cache_dir=DATA / "models") for f in files]
+
+
+class MiniLM:
+    dim = 384
+
+    def __init__(self):
+        model, vocab = fetch("Xenova/all-MiniLM-L6-v2", "751bff37182d3f1213fa05d7196b954e230abad9",
+                             "onnx/model_quantized.onnx", "tokenizer.json")  # 8-bit export
         self.tokenizer = Tokenizer.from_file(vocab)
         self.tokenizer.enable_truncation(MAX_TOKENS)
         self.tokenizer.enable_padding()
@@ -37,8 +43,22 @@ class Encoder:
         ids = np.array([e.ids for e in batch], np.int64)
         mask = np.array([e.attention_mask for e in batch], np.int64)
         out = self.session.run(None, {"input_ids": ids, "attention_mask": mask, "token_type_ids": ids * 0})[0]
-        v = out[:, 0] if self.pooling == "first" else (out * mask[..., None]).sum(1) / mask.sum(1, keepdims=True)
+        v = (out * mask[..., None]).sum(1)
         return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+
+class Potion:
+    dim = 512
+
+    def __init__(self):
+        folder = snapshot_download("minishlab/potion-retrieval-32M", cache_dir=DATA / "models",
+                                   revision="6fc8051fab2a1e0ee76689cf08c853792ac285e7",
+                                   allow_patterns=["*.json", "*.safetensors", "README.md"])
+        self.model = StaticModel.from_pretrained(folder)
+
+    def encode(self, texts):
+        v = self.model.encode(texts, max_length=None)
+        return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
 
 
 def embed_file(encoder, texts, path):
@@ -46,7 +66,7 @@ def embed_file(encoder, texts, path):
     if path.exists():
         return
     start, part = time.time(), path.with_suffix(".part")
-    out = np.lib.format.open_memmap(part, mode="w+", dtype=np.float16, shape=(len(texts), 384))
+    out = np.lib.format.open_memmap(part, mode="w+", dtype=np.float16, shape=(len(texts), encoder.dim))
     order = np.argsort([len(t) for t in texts], kind="stable")  # similar lengths together: less padding
     for i in range(0, len(order), BATCH):
         rows = order[i:i + BATCH]
@@ -60,7 +80,7 @@ def embed_file(encoder, texts, path):
 
 
 def report_truncation(tokenizer, texts, path):
-    """How many tools the encoders cannot read in full, and how many lose the whole added field."""
+    """How many tools MiniLM cannot read in full, and how many lose the whole added field."""
     def tokens(name):
         return [[e.ids[:sum(e.attention_mask)] for e in tokenizer.encode_batch(texts[name][i:i + 500])]
                 for i in range(0, len(texts[name]), 500)]
@@ -79,12 +99,12 @@ def main():
     EMB.mkdir(parents=True, exist_ok=True)
     _, texts = load_tools(SAMPLE)
     queries = [q for _, q, _ in load_queries()]
-    for name in MODELS:
-        encoder = Encoder(name)
-        embed_file(encoder, [encoder.query_prefix + q for q in queries], EMB / f"{name}-queries.npy")
+    for name, model in zip(MODELS, (MiniLM, Potion)):
+        encoder = model()
+        embed_file(encoder, queries, EMB / f"{name}-queries.npy")
         for kind in texts:
             embed_file(encoder, texts[kind], EMB / f"{name}-{kind}.npy")
-        if name == "minilm":  # both encoders use the same word pieces
+        if name == "minilm":
             report_truncation(encoder.tokenizer, texts, DATA.parent / "results" / "truncation.csv")
         del encoder
 

@@ -1,0 +1,5 @@
+adoption,version,recall@5_expected_statistics,recall@5_exact_statistics
+0.05,left alone,0.37760,0.37783
+0.05,improved,0.45796,0.45786
+0.5,left alone,0.35038,0.35039
+0.5,improved,0.42859,0.42902
