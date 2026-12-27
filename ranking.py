@@ -86,4 +86,9 @@ def group_normalise(s_original, s_improved):
     shortcut: uses every tool in each version, which a real mixed catalogue would estimate from
     the tools it has. Fine under random adoption, not when improved tools cover other topics.
     """
-    return [(s - s.mean(1, keepdims=True)) / s.std(1, keepdims=True) for s in (s_original, s_improved)]
+    out = []
+    for s in (s_original, s_improved):
+        sd = s.std(1, keepdims=True)
+        sd[sd == 0] = 1  # a query sharing no word with any tool scores 0 everywhere
+        out.append((s - s.mean(1, keepdims=True)) / sd)
+    return out

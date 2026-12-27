@@ -63,6 +63,7 @@ def test_group_normalise_removes_a_constant_bonus():
     s = RNG.random((3, 50))
     a, b = group_normalise(s, s * 2 + 5)
     np.testing.assert_allclose(a, b)
+    assert not np.isnan(group_normalise(s * 0, s)[0]).any()  # a query that matches nothing
 
 
 def test_texts_differ_only_in_the_added_field():
